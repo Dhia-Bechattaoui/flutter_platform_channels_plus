@@ -1,0 +1,36 @@
+name: flutter_platform_channels_plus
+description: Simplified platform channel communication for Flutter with support for all 6 platforms (iOS, Android, Web, Windows, macOS, Linux) and WASM compatibility.
+version: 0.0.1
+homepage: https://github.com/Dhia-Bechattaoui/flutter_platform_channels_plus
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: ">=3.10.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  test: ^1.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.example.flutter_platform_channels_plus
+        pluginClass: FlutterPlatformChannelsPlusPlugin
+      ios:
+        pluginClass: FlutterPlatformChannelsPlusPlugin
+      web:
+        pluginClass: FlutterPlatformChannelsPlusPlugin
+        fileName: flutter_platform_channels_plus_web.dart
+      windows:
+        pluginClass: FlutterPlatformChannelsPlusPlugin
+      macos:
+        pluginClass: FlutterPlatformChannelsPlusPlugin
+      linux:
+        pluginClass: FlutterPlatformChannelsPlusPlugin
