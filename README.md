@@ -1,11 +1,13 @@
 # flutter_platform_channels_plus
 
 [![Pub Version](https://img.shields.io/pub/v/flutter_platform_channels_plus)](https://pub.dev/packages/flutter_platform_channels_plus)
-[![Flutter Version](https://img.shields.io/badge/flutter-%3E%3D3.10.0-blue.svg)](https://flutter.dev/)
-[![Dart Version](https://img.shields.io/badge/dart-%3E%3D3.0.0-blue.svg)](https://dart.dev/)
+[![Flutter Version](https://img.shields.io/badge/flutter-%3E%3D3.32.0-blue.svg)](https://flutter.dev/)
+[![Dart Version](https://img.shields.io/badge/dart-%3E%3D3.8.0-blue.svg)](https://dart.dev/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 A Flutter plugin that provides simplified platform channel communication with support for all 6 platforms (iOS, Android, Web, Windows, macOS, Linux) and WASM compatibility.
+
+<img src="assets/example.gif" width="300" alt="Example Demo">
 
 ## ✨ Features
 
@@ -35,7 +37,7 @@ Add this dependency to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_platform_channels_plus: ^0.0.1
+  flutter_platform_channels_plus: ^0.1.0
 ```
 
 Then run:

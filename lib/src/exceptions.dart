@@ -11,10 +11,11 @@ abstract class PlatformChannelException implements Exception {
 
   @override
   String toString() {
+    const className = 'PlatformChannelException';
     if (details != null) {
-      return '$runtimeType: $message\nDetails: $details';
+      return '$className: $message\nDetails: $details';
     }
-    return '$runtimeType: $message';
+    return '$className: $message';
   }
 }
 
@@ -36,21 +37,17 @@ class MethodInvocationException extends PlatformChannelException {
 
   @override
   String toString() {
-    final buffer = StringBuffer();
-    buffer.write('$runtimeType: $message');
-
+    const className = 'MethodInvocationException';
+    final buffer = StringBuffer()..write('$className: $message');
     if (methodName != null) {
       buffer.write('\nMethod: $methodName');
     }
-
     if (arguments != null) {
       buffer.write('\nArguments: $arguments');
     }
-
     if (details != null) {
       buffer.write('\nDetails: $details');
     }
-
     return buffer.toString();
   }
 }
@@ -58,28 +55,21 @@ class MethodInvocationException extends PlatformChannelException {
 /// Exception thrown when a platform channel operation times out.
 class ChannelTimeoutException extends PlatformChannelException {
   /// Creates a new channel timeout exception.
-  const ChannelTimeoutException(
-    super.message, [
-    super.details,
-    this.timeout,
-  ]);
+  const ChannelTimeoutException(super.message, [super.details, this.timeout]);
 
   /// The timeout duration that was exceeded.
   final Duration? timeout;
 
   @override
   String toString() {
-    final buffer = StringBuffer();
-    buffer.write('$runtimeType: $message');
-
+    const className = 'ChannelTimeoutException';
+    final buffer = StringBuffer()..write('$className: $message');
     if (timeout != null) {
       buffer.write('\nTimeout: ${timeout!.inMilliseconds}ms');
     }
-
     if (details != null) {
       buffer.write('\nDetails: $details');
     }
-
     return buffer.toString();
   }
 }
@@ -102,21 +92,17 @@ class UnsupportedPlatformException extends PlatformChannelException {
 
   @override
   String toString() {
-    final buffer = StringBuffer();
-    buffer.write('$runtimeType: $message');
-
+    const className = 'UnsupportedPlatformException';
+    final buffer = StringBuffer()..write('$className: $message');
     if (platform != null) {
       buffer.write('\nPlatform: $platform');
     }
-
     if (requiredCapability != null) {
       buffer.write('\nRequired Capability: $requiredCapability');
     }
-
     if (details != null) {
       buffer.write('\nDetails: $details');
     }
-
     return buffer.toString();
   }
 }
@@ -135,17 +121,14 @@ class ChannelNotAvailableException extends PlatformChannelException {
 
   @override
   String toString() {
-    final buffer = StringBuffer();
-    buffer.write('$runtimeType: $message');
-
+    const className = 'ChannelNotAvailableException';
+    final buffer = StringBuffer()..write('$className: $message');
     if (channelName != null) {
       buffer.write('\nChannel: $channelName');
     }
-
     if (details != null) {
       buffer.write('\nDetails: $details');
     }
-
     return buffer.toString();
   }
 }
@@ -172,25 +155,20 @@ class InvalidArgumentException extends PlatformChannelException {
 
   @override
   String toString() {
-    final buffer = StringBuffer();
-    buffer.write('$runtimeType: $message');
-
+    const className = 'InvalidArgumentException';
+    final buffer = StringBuffer()..write('$className: $message');
     if (argumentName != null) {
       buffer.write('\nArgument: $argumentName');
     }
-
     if (expectedType != null) {
       buffer.write('\nExpected Type: $expectedType');
     }
-
     if (actualValue != null) {
       buffer.write('\nActual Value: $actualValue');
     }
-
     if (details != null) {
       buffer.write('\nDetails: $details');
     }
-
     return buffer.toString();
   }
 }

@@ -1,8 +1,14 @@
+// Conditional import for dart:io - only available on native platforms
+// On web, use the stub file instead
+import 'dart:io' if (dart.library.html) 'platform_io_stub.dart' as io;
+
 import 'package:flutter/foundation.dart';
+
 import 'types.dart';
 
 /// Utility class for detecting the current platform and its capabilities.
-/// This implementation is fully WASM-compatible and doesn't import dart:io.
+/// This implementation uses dart:io for native platforms and is
+/// WASM-compatible for web.
 class PlatformDetector {
   PlatformDetector._();
 
@@ -29,33 +35,26 @@ class PlatformDetector {
     return _isMobile!;
   }
 
-  /// Returns whether the current platform is desktop (Windows, macOS, or Linux).
+  /// Returns whether the current platform is desktop (Windows, macOS, or
+  /// Linux).
   static bool get isDesktop {
     _isDesktop ??= _detectIsDesktop();
     return _isDesktop!;
   }
 
   /// Returns whether the current platform supports native code execution.
-  static bool get supportsNativeCode {
-    return currentPlatform.supportsNativeCode;
-  }
+  static bool get supportsNativeCode => currentPlatform.supportsNativeCode;
 
   /// Returns whether the current platform supports WASM.
-  static bool get supportsWasm {
-    return currentPlatform.supportsWasm;
-  }
+  static bool get supportsWasm => currentPlatform.supportsWasm;
 
   /// Returns the platform name as a string.
-  static String get platformName {
-    return currentPlatform.name;
-  }
+  static String get platformName => currentPlatform.name;
 
   /// Returns a detailed description of the current platform.
   static String get platformDescription {
     final platform = currentPlatform;
-    final buffer = StringBuffer();
-
-    buffer.write('Platform: ${platform.name}');
+    final buffer = StringBuffer()..write('Platform: ${platform.name}');
 
     if (isWeb) {
       buffer.write(' (Web)');
@@ -76,20 +75,32 @@ class PlatformDetector {
     return buffer.toString();
   }
 
-  /// Detects the current platform type using only Flutter foundation.
-  /// This method is WASM-compatible and doesn't require dart:io.
+  /// Detects the current platform type.
+  /// Uses dart:io for native platforms and kIsWeb for web.
   static PlatformType _detectPlatform() {
     if (kIsWeb) {
       return PlatformType.web;
     }
 
-    // For non-web platforms, we'll use a more generic approach
-    // that doesn't require dart:io imports
-    // In a real implementation, this would be handled by Flutter's
-    // platform detection mechanisms or through platform-specific code
+    // Use dart:io Platform for native platforms
+    try {
+      if (io.Platform.isAndroid) {
+        return PlatformType.android;
+      } else if (io.Platform.isIOS) {
+        return PlatformType.ios;
+      } else if (io.Platform.isWindows) {
+        return PlatformType.windows;
+      } else if (io.Platform.isMacOS) {
+        return PlatformType.macos;
+      } else if (io.Platform.isLinux) {
+        return PlatformType.linux;
+      }
+    } on Exception {
+      // If dart:io is not available (e.g., in some web contexts), fall back
+      // to unknown. This should not happen in normal Flutter native apps,
+      // but provides a safety net.
+    }
 
-    // For now, we'll return unknown to maintain WASM compatibility
-    // Developers can override this behavior in their platform-specific implementations
     return PlatformType.unknown;
   }
 
@@ -99,10 +110,11 @@ class PlatformDetector {
       return false;
     }
 
-    // For non-web platforms, we can't determine this without dart:io
-    // So we'll return false to maintain WASM compatibility
-    // Developers can override this behavior in their platform-specific implementations
-    return false;
+    try {
+      return io.Platform.isAndroid || io.Platform.isIOS;
+    } on Exception {
+      return false;
+    }
   }
 
   /// Detects whether the current platform is desktop.
@@ -111,14 +123,17 @@ class PlatformDetector {
       return false;
     }
 
-    // For non-web platforms, we can't determine this without dart:io
-    // So we'll return false to maintain WASM compatibility
-    // Developers can override this behavior in their platform-specific implementations
-    return false;
+    try {
+      return io.Platform.isWindows ||
+          io.Platform.isMacOS ||
+          io.Platform.isLinux;
+    } on Exception {
+      return false;
+    }
   }
 
   /// Checks if the current platform supports a specific capability.
-  static bool supportsCapability(String capability) {
+  static bool supportsCapability(final String capability) {
     switch (capability.toLowerCase()) {
       case 'native_code':
         return supportsNativeCode;
@@ -187,9 +202,9 @@ class PlatformDetector {
   /// This is useful for platform-specific implementations that need to
   /// override the default detection behavior.
   static void setPlatformInfo({
-    PlatformType? platform,
-    bool? isMobile,
-    bool? isDesktop,
+    final PlatformType? platform,
+    final bool? isMobile,
+    final bool? isDesktop,
   }) {
     if (platform != null) {
       _currentPlatform = platform;

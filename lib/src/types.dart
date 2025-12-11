@@ -1,14 +1,10 @@
 /// Represents the result of a platform channel operation.
 class ChannelResult<T> {
   /// Creates a successful result.
-  const ChannelResult.success(this.data)
-      : isSuccess = true,
-        error = null;
+  const ChannelResult.success(this.data) : isSuccess = true, error = null;
 
   /// Creates an error result.
-  const ChannelResult.error(this.error)
-      : isSuccess = false,
-        data = null;
+  const ChannelResult.error(this.error) : isSuccess = false, data = null;
 
   /// Whether the operation was successful.
   final bool isSuccess;
@@ -28,7 +24,7 @@ class ChannelResult<T> {
   }
 
   /// Maps the data to a new type if successful.
-  ChannelResult<R> map<R>(R Function(T) mapper) {
+  ChannelResult<R> map<R>(final R Function(T) mapper) {
     if (isSuccess && data != null) {
       return ChannelResult.success(mapper(data as T));
     }
@@ -104,9 +100,7 @@ enum PlatformType {
   }
 
   /// Returns whether this platform supports WASM.
-  bool get supportsWasm {
-    return this == PlatformType.web;
-  }
+  bool get supportsWasm => this == PlatformType.web;
 }
 
 /// Configuration options for platform channels.
@@ -129,19 +123,17 @@ class ChannelConfig {
 
   /// Creates a copy of this configuration with the given fields replaced.
   ChannelConfig copyWith({
-    Duration? timeout,
-    int? retryCount,
-    bool? enableLogging,
-  }) {
-    return ChannelConfig(
-      timeout: timeout ?? this.timeout,
-      retryCount: retryCount ?? this.retryCount,
-      enableLogging: enableLogging ?? this.enableLogging,
-    );
-  }
+    final Duration? timeout,
+    final int? retryCount,
+    final bool? enableLogging,
+  }) => ChannelConfig(
+    timeout: timeout ?? this.timeout,
+    retryCount: retryCount ?? this.retryCount,
+    enableLogging: enableLogging ?? this.enableLogging,
+  );
 
   @override
-  String toString() {
-    return 'ChannelConfig(timeout: $timeout, retryCount: $retryCount, enableLogging: $enableLogging)';
-  }
+  String toString() =>
+      'ChannelConfig(timeout: $timeout, retryCount: $retryCount, '
+      'enableLogging: $enableLogging)';
 }

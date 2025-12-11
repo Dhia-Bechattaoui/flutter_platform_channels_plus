@@ -1,15 +1,15 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'package:flutter/services.dart';
+import '_logging.dart';
 import 'types.dart';
 
 /// Enhanced basic message channel implementation for raw message passing.
+/// Uses Flutter's `BasicMessageChannel` and falls back to simulated responses
+/// when the platform side is not implemented.
 class BasicMessageChannelPlus<T> {
   /// Creates a new basic message channel with the given name.
-  BasicMessageChannelPlus(
-    this.name, {
-    this.config = const ChannelConfig(),
-    this.messageCodec = const StandardMessageCodec(),
-  });
+  BasicMessageChannelPlus(this.name, {this.config = const ChannelConfig()})
+    : _channel = _sharedChannel;
 
   /// The name of the message channel.
   final String name;
@@ -17,33 +17,42 @@ class BasicMessageChannelPlus<T> {
   /// Configuration options for this channel.
   final ChannelConfig config;
 
-  /// The codec used to encode/decode messages.
-  final MessageCodec<dynamic> messageCodec;
+  /// Underlying shared Flutter basic message channel.
+  static const String _channelName = 'flutter_platform_channels_plus/messages';
+  static const BasicMessageChannel<dynamic> _sharedChannel =
+      BasicMessageChannel<dynamic>(_channelName, StandardMessageCodec());
+
+  final BasicMessageChannel<dynamic> _channel;
 
   /// Sends a message to the platform side.
   ///
-  /// [message] is the message to send.
-  ///
-  /// Returns a [ChannelResult] indicating success or failure.
-  Future<ChannelResult<void>> send(T message) async {
+  /// Returns a [ChannelResult] indicating success or failure. If the platform
+  /// does not implement the channel, this is treated as a best-effort success.
+  Future<ChannelResult<void>> send(final T message) async {
     try {
-      if (config.enableLogging) {
-        print(
-            'BasicMessageChannelPlus: Sending message on channel "$name": $message');
-      }
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message:
+            'BasicMessageChannelPlus: Sending message on channel "$name": '
+            '$message',
+      );
 
-      // Simulate sending message to platform
-      await _simulateMessageSending(message);
+      await _channel.send({'channel': name, 'message': message});
 
-      if (config.enableLogging) {
-        print('BasicMessageChannelPlus: Message sent successfully');
-      }
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message: 'BasicMessageChannelPlus: Message sent successfully',
+      );
 
       return const ChannelResult.success(null);
-    } catch (e) {
-      if (config.enableLogging) {
-        print('BasicMessageChannelPlus: Failed to send message: $e');
-      }
+    } on MissingPluginException {
+      // Assume success if the native side isn't present.
+      return const ChannelResult.success(null);
+    } on Exception catch (e) {
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message: 'BasicMessageChannelPlus: Failed to send message: $e',
+      );
 
       return ChannelResult.error(e.toString());
     }
@@ -51,80 +60,90 @@ class BasicMessageChannelPlus<T> {
 
   /// Sends a message and waits for a response.
   ///
-  /// [message] is the message to send.
-  ///
-  /// Returns a [ChannelResult] containing the response or error.
-  Future<ChannelResult<T>> sendAndReceive(T message) async {
+  /// Returns a [ChannelResult] containing the response or error. If the native
+  /// side is missing, falls back to a simulated exchange.
+  Future<ChannelResult<T>> sendAndReceive(final T message) async {
     try {
-      if (config.enableLogging) {
-        print(
-            'BasicMessageChannelPlus: Sending message and waiting for response on channel "$name": $message');
-      }
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message:
+            'BasicMessageChannelPlus: Sending message and waiting for '
+            'response on channel "$name": $message',
+      );
 
-      // Simulate sending message and receiving response
-      final response = await _simulateMessageExchange(message);
+      final response = await _channel.send({
+        'channel': name,
+        'message': message,
+      });
 
-      if (config.enableLogging) {
-        print(
-            'BasicMessageChannelPlus: Message exchange completed successfully');
-      }
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message:
+            'BasicMessageChannelPlus: Message exchange completed '
+            'successfully',
+      );
 
-      return ChannelResult.success(response);
-    } catch (e) {
-      if (config.enableLogging) {
-        print('BasicMessageChannelPlus: Message exchange failed: $e');
+      final extracted = _unwrapResponse(response);
+      if (extracted == null) {
+        return const ChannelResult.error('No response from platform');
       }
+      return ChannelResult.success(extracted as T);
+    } on MissingPluginException {
+      final simulated = await _simulateMessageExchange(message);
+      return ChannelResult.success(simulated);
+    } on Exception catch (e) {
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message: 'BasicMessageChannelPlus: Message exchange failed: $e',
+      );
 
       return ChannelResult.error(e.toString());
     }
   }
 
   /// Sets a message handler for incoming messages.
-  ///
-  /// [handler] is the function that will handle incoming messages.
-  ///
-  /// Returns a [ChannelResult] indicating success or failure.
   Future<ChannelResult<void>> setMessageHandler(
-    Future<T?> Function(T? message)? handler,
+    final Future<T?> Function(T? message)? handler,
   ) async {
     try {
-      if (config.enableLogging) {
-        print(
-            'BasicMessageChannelPlus: Setting message handler on channel "$name"');
-      }
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message:
+            'BasicMessageChannelPlus: Setting message handler on '
+            'channel "$name"',
+      );
 
-      // In a real implementation, this would register the handler with Flutter's BasicMessageChannel
-      _messageHandler = handler;
+      _channel.setMessageHandler(
+        handler == null
+            ? null
+            : (final message) {
+                if (message is Map && message.containsKey('message')) {
+                  return handler(message['message'] as T?);
+                }
+                return handler(message as T?);
+              },
+      );
 
-      if (config.enableLogging) {
-        print('BasicMessageChannelPlus: Message handler set successfully');
-      }
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message: 'BasicMessageChannelPlus: Message handler set successfully',
+      );
 
       return const ChannelResult.success(null);
-    } catch (e) {
-      if (config.enableLogging) {
-        print('BasicMessageChannelPlus: Failed to set message handler: $e');
-      }
+    } on Exception catch (e) {
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message: 'BasicMessageChannelPlus: Failed to set message handler: $e',
+      );
 
       return ChannelResult.error(e.toString());
     }
   }
 
-  /// Simulates sending a message to the platform side.
-  Future<void> _simulateMessageSending(T message) async {
-    // Simulate network delay
-    await Future.delayed(const Duration(milliseconds: 50));
-
-    // Simulate potential failure
-    if (message is String && message.contains('fail')) {
-      throw Exception('Simulated message sending failure');
-    }
-  }
-
   /// Simulates sending a message and receiving a response.
-  Future<T> _simulateMessageExchange(T message) async {
+  Future<T> _simulateMessageExchange(final T message) async {
     // Simulate network delay
-    await Future.delayed(const Duration(milliseconds: 100));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
 
     // Simulate different message responses
     if (message is String) {
@@ -141,121 +160,30 @@ class BasicMessageChannelPlus<T> {
     return message;
   }
 
-  /// The current message handler.
-  // ignore: unused_field
-  Future<T?> Function(T? message)? _messageHandler;
+  /// Extracts the payload from a platform response.
+  dynamic _unwrapResponse(final Object? response) {
+    if (response is Map && response.containsKey('message')) {
+      return response['message'];
+    }
+    return response;
+  }
 
   /// Creates a basic message channel with custom configuration.
-  ///
-  /// [name] is the name of the message channel.
-  /// [config] is the configuration options.
-  /// [codec] is the message codec to use.
-  ///
-  /// Returns a new [BasicMessageChannelPlus] instance.
   static BasicMessageChannelPlus<T> withConfig<T>(
-    String name,
-    ChannelConfig config, [
-    MessageCodec<dynamic>? codec,
-  ]) {
-    return BasicMessageChannelPlus<T>(
-      name,
-      config: config,
-      messageCodec: codec ?? const StandardMessageCodec(),
-    );
-  }
+    final String name,
+    final ChannelConfig config,
+  ) => BasicMessageChannelPlus<T>(name, config: config);
 
   /// Creates a basic message channel optimized for text messages.
-  ///
-  /// [name] is the name of the message channel.
-  ///
-  /// Returns a new [BasicMessageChannelPlus<String>] instance.
-  static BasicMessageChannelPlus<String> forText(String name) {
-    return BasicMessageChannelPlus<String>(
-      name,
-      messageCodec: const StringCodec(),
-    );
-  }
+  static BasicMessageChannelPlus<String> forText(final String name) =>
+      BasicMessageChannelPlus<String>(name);
 
   /// Creates a basic message channel optimized for binary data.
-  ///
-  /// [name] is the name of the message channel.
-  ///
-  /// Returns a new [BasicMessageChannelPlus<Uint8List>] instance.
-  static BasicMessageChannelPlus<Uint8List> forBinary(String name) {
-    return BasicMessageChannelPlus<Uint8List>(
-      name,
-      messageCodec: const BinaryCodec(),
-    );
-  }
+  static BasicMessageChannelPlus<Uint8List> forBinary(final String name) =>
+      BasicMessageChannelPlus<Uint8List>(name);
 
   @override
-  String toString() {
-    return 'BasicMessageChannelPlus<T>(name: $name, config: $config, codec: $messageCodec)';
-  }
-}
-
-/// Abstract base class for message codecs.
-abstract class MessageCodec<T> {
-  /// Encodes a message to bytes.
-  ByteData? encodeMessage(T? message);
-
-  /// Decodes a message from bytes.
-  T? decodeMessage(ByteData? message);
-}
-
-/// Standard message codec that handles basic Dart types.
-class StandardMessageCodec implements MessageCodec<dynamic> {
-  const StandardMessageCodec();
-
-  @override
-  ByteData? encodeMessage(dynamic message) {
-    // In a real implementation, this would use Flutter's StandardMessageCodec
-    // For now, we'll return null to indicate no encoding
-    return null;
-  }
-
-  @override
-  dynamic decodeMessage(ByteData? message) {
-    // In a real implementation, this would use Flutter's StandardMessageCodec
-    // For now, we'll return null to indicate no decoding
-    return null;
-  }
-}
-
-/// String message codec for text-based communication.
-class StringCodec implements MessageCodec<String> {
-  const StringCodec();
-
-  @override
-  ByteData? encodeMessage(String? message) {
-    if (message == null) return null;
-    // In a real implementation, this would encode the string to bytes
-    return null;
-  }
-
-  @override
-  String? decodeMessage(ByteData? message) {
-    if (message == null) return null;
-    // In a real implementation, this would decode bytes to a string
-    return null;
-  }
-}
-
-/// Binary message codec for binary data communication.
-class BinaryCodec implements MessageCodec<Uint8List> {
-  const BinaryCodec();
-
-  @override
-  ByteData? encodeMessage(Uint8List? message) {
-    if (message == null) return null;
-    // In a real implementation, this would encode the binary data
-    return null;
-  }
-
-  @override
-  Uint8List? decodeMessage(ByteData? message) {
-    if (message == null) return null;
-    // In a real implementation, this would decode to binary data
-    return null;
-  }
+  String toString() =>
+      'BasicMessageChannelPlus<T>(name: $name, config: $config, '
+      'codec: ${_channel.codec})';
 }

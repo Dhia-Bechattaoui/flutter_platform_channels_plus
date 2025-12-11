@@ -1,13 +1,39 @@
-import 'dart:async';
+import 'dart:async' show StreamController, StreamSubscription, Timer, unawaited;
+import 'package:flutter/services.dart';
+import '_logging.dart';
 import 'types.dart';
 
 /// Enhanced event channel implementation for real-time communication.
+/// Uses Flutter's `EventChannel` and falls back to simulated events if the
+/// platform side isn't implemented.
 class EventChannelPlus {
   /// Creates a new event channel with the given name.
-  EventChannelPlus(
-    this.name, {
-    this.config = const ChannelConfig(),
-  });
+  EventChannelPlus(this.name, {this.config = const ChannelConfig()});
+
+  /// Creates an event channel with custom configuration.
+  EventChannelPlus.withConfig(final String name, final ChannelConfig config)
+    : this(name, config: config);
+
+  /// Creates an event channel optimized for high-frequency events.
+  EventChannelPlus.forHighFrequency(final String name)
+    : this(
+        name,
+        config: const ChannelConfig(
+          timeout: Duration(seconds: 5),
+          retryCount: 1,
+        ),
+      );
+
+  /// Creates an event channel optimized for debugging.
+  EventChannelPlus.forDebug(final String name)
+    : this(
+        name,
+        config: const ChannelConfig(
+          timeout: Duration(seconds: 60),
+          retryCount: 5,
+          enableLogging: true,
+        ),
+      );
 
   /// The name of the event channel.
   final String name;
@@ -15,66 +41,126 @@ class EventChannelPlus {
   /// Configuration options for this channel.
   final ChannelConfig config;
 
+  static const String _eventChannelName =
+      'flutter_platform_channels_plus/events';
+  static const String _methodChannelName =
+      'flutter_platform_channels_plus/methods';
+  static const EventChannel _sharedEventChannel = EventChannel(
+    _eventChannelName,
+  );
+  static const MethodChannel _sharedMethodChannel = MethodChannel(
+    _methodChannelName,
+  );
+
   /// Returns a broadcast stream of events from the platform side.
   ///
-  /// This stream can be listened to by multiple listeners.
-  /// Events are received asynchronously from the native platform.
-  Stream<dynamic> receiveBroadcastStream([dynamic arguments]) {
-    if (config.enableLogging) {
-      print('EventChannelPlus: Starting broadcast stream on channel "$name"');
+  /// Falls back to a simulated stream if the platform does not implement it.
+  Stream<dynamic> receiveBroadcastStream([final Object? arguments]) {
+    logIfEnabled(
+      enabled: config.enableLogging,
+      message: 'EventChannelPlus: Starting broadcast stream on channel "$name"',
+    );
+
+    final controller = StreamController<dynamic>.broadcast();
+    StreamSubscription<dynamic>? subscription;
+
+    void startSimulated() {
+      unawaited(subscription?.cancel());
+      subscription = _createSimulatedEventStream(arguments).listen(
+        controller.add,
+        onError: controller.addError,
+        onDone: controller.close,
+      );
     }
 
-    // In a real implementation, this would use Flutter's EventChannel
-    return _createSimulatedEventStream(arguments);
+    void startNative() {
+      try {
+        subscription = _sharedEventChannel
+            .receiveBroadcastStream({'channel': name, 'arguments': arguments})
+            .listen(
+              controller.add,
+              onError: (final Object error, final StackTrace stack) {
+                if (error is MissingPluginException) {
+                  logIfEnabled(
+                    enabled: config.enableLogging,
+                    message:
+                        'EventChannelPlus: Missing plugin for "$name", '
+                        'falling back to simulation',
+                  );
+                  startSimulated();
+                } else {
+                  controller.addError(error, stack);
+                }
+              },
+              onDone: controller.close,
+            );
+      } on MissingPluginException {
+        startSimulated();
+      } on Exception catch (e, stack) {
+        controller.addError(e, stack);
+      }
+    }
+
+    controller
+      ..onListen = startNative
+      ..onCancel = () async {
+        try {
+          await subscription?.cancel();
+        } on Exception {
+          // Ignore cancellation errors (e.g., if stream was already inactive)
+        }
+      };
+
+    return controller.stream;
   }
 
   /// Returns a single subscription stream of events.
   ///
-  /// This stream can only have one listener at a time.
-  /// Useful when you need exclusive access to the event stream.
-  Stream<dynamic> receiveStream([dynamic arguments]) {
-    if (config.enableLogging) {
-      print('EventChannelPlus: Starting single stream on channel "$name"');
-    }
+  /// Falls back to simulated stream if native is unavailable.
+  Stream<dynamic> receiveStream([final Object? arguments]) {
+    logIfEnabled(
+      enabled: config.enableLogging,
+      message: 'EventChannelPlus: Starting single stream on channel "$name"',
+    );
 
-    return _createSimulatedEventStream(arguments).asBroadcastStream();
+    return receiveBroadcastStream(arguments);
   }
 
-  /// Sends an event to the platform side.
+  /// Sends an event to the platform side (best-effort).
   ///
-  /// [event] is the event data to send.
-  ///
-  /// Returns a [ChannelResult] indicating success or failure.
-  Future<ChannelResult<void>> sendEvent(dynamic event) async {
+  /// If the platform does not support sending, this returns success without
+  /// throwing.
+  Future<ChannelResult<void>> sendEvent(final Object? event) async {
     try {
-      if (config.enableLogging) {
-        print('EventChannelPlus: Sending event on channel "$name": $event');
-      }
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message: 'EventChannelPlus: Sending event on channel "$name": $event',
+      );
 
-      // Simulate sending event to platform
-      await _simulateEventSending(event);
-
-      if (config.enableLogging) {
-        print('EventChannelPlus: Event sent successfully');
-      }
-
+      await _sharedMethodChannel.invokeMethod('sendEvent', {
+        'channel': name,
+        'event': event,
+      });
       return const ChannelResult.success(null);
-    } catch (e) {
-      if (config.enableLogging) {
-        print('EventChannelPlus: Failed to send event: $e');
-      }
+    } on MissingPluginException {
+      // If not implemented natively, assume best-effort success.
+      return const ChannelResult.success(null);
+    } on Exception catch (e) {
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message: 'EventChannelPlus: Failed to send event: $e',
+      );
 
       return ChannelResult.error(e.toString());
     }
   }
 
   /// Creates a simulated event stream for demonstration purposes.
-  /// In a real implementation, this would use Flutter's EventChannel.
-  Stream<dynamic> _createSimulatedEventStream(dynamic arguments) {
+  Stream<dynamic> _createSimulatedEventStream(final Object? arguments) {
     final controller = StreamController<dynamic>.broadcast();
 
     // Simulate periodic events
-    Timer.periodic(const Duration(seconds: 2), (timer) {
+    Timer.periodic(const Duration(seconds: 2), (final timer) {
       if (controller.isClosed) {
         timer.cancel();
         return;
@@ -83,15 +169,16 @@ class EventChannelPlus {
       final event = _generateSimulatedEvent(arguments);
       controller.add(event);
 
-      if (config.enableLogging) {
-        print('EventChannelPlus: Generated event: $event');
-      }
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message: 'EventChannelPlus: Generated event: $event',
+      );
     });
 
     // Simulate a completion event after some time
     Timer(const Duration(seconds: 30), () {
       if (!controller.isClosed) {
-        controller.close();
+        unawaited(controller.close());
       }
     });
 
@@ -99,7 +186,7 @@ class EventChannelPlus {
   }
 
   /// Generates a simulated event based on the channel name and arguments.
-  dynamic _generateSimulatedEvent(dynamic arguments) {
+  dynamic _generateSimulatedEvent(final Object? arguments) {
     final timestamp = DateTime.now().toIso8601String();
 
     switch (name) {
@@ -119,12 +206,12 @@ class EventChannelPlus {
           'type': 'network_update',
           'timestamp': timestamp,
           'data': {
-            'connected': DateTime.now().millisecondsSinceEpoch % 2 == 0,
+            'connected': DateTime.now().millisecondsSinceEpoch.isEven,
             'strength': (DateTime.now().millisecondsSinceEpoch % 100),
             'type': [
               'wifi',
               'cellular',
-              'ethernet'
+              'ethernet',
             ][DateTime.now().millisecondsSinceEpoch % 3],
           },
           'arguments': arguments,
@@ -137,7 +224,7 @@ class EventChannelPlus {
             'action': [
               'tap',
               'swipe',
-              'long_press'
+              'long_press',
             ][DateTime.now().millisecondsSinceEpoch % 3],
             'location': {
               'x': (DateTime.now().millisecondsSinceEpoch % 400),
@@ -158,64 +245,6 @@ class EventChannelPlus {
     }
   }
 
-  /// Simulates sending an event to the platform side.
-  Future<void> _simulateEventSending(dynamic event) async {
-    // Simulate network delay
-    await Future.delayed(const Duration(milliseconds: 100));
-
-    // Simulate potential failure
-    if (event is Map && event['should_fail'] == true) {
-      throw Exception('Simulated event sending failure');
-    }
-  }
-
-  /// Creates an event channel with custom configuration.
-  ///
-  /// [name] is the name of the event channel.
-  /// [config] is the configuration options.
-  ///
-  /// Returns a new [EventChannelPlus] instance.
-  static EventChannelPlus withConfig(
-    String name,
-    ChannelConfig config,
-  ) {
-    return EventChannelPlus(name, config: config);
-  }
-
-  /// Creates an event channel optimized for high-frequency events.
-  ///
-  /// [name] is the name of the event channel.
-  ///
-  /// Returns a new [EventChannelPlus] instance with optimized settings.
-  static EventChannelPlus forHighFrequency(String name) {
-    return EventChannelPlus(
-      name,
-      config: const ChannelConfig(
-        timeout: Duration(seconds: 5),
-        retryCount: 1,
-        enableLogging: false,
-      ),
-    );
-  }
-
-  /// Creates an event channel optimized for debugging.
-  ///
-  /// [name] is the name of the event channel.
-  ///
-  /// Returns a new [EventChannelPlus] instance with debug settings.
-  static EventChannelPlus forDebug(String name) {
-    return EventChannelPlus(
-      name,
-      config: const ChannelConfig(
-        timeout: Duration(seconds: 60),
-        retryCount: 5,
-        enableLogging: true,
-      ),
-    );
-  }
-
   @override
-  String toString() {
-    return 'EventChannelPlus(name: $name, config: $config)';
-  }
+  String toString() => 'EventChannelPlus(name: $name, config: $config)';
 }

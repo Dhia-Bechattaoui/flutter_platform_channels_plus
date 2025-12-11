@@ -6,11 +6,20 @@
 ///
 /// This library exports all the necessary classes and utilities for working
 /// with platform channels in a cross-platform manner.
-library flutter_platform_channels_plus;
+library;
+
+export 'src/basic_message_channel_plus.dart';
+export 'src/event_channel_plus.dart';
+export 'src/exceptions.dart';
+// Conditionally export web implementation - real file on web, stub on other
+// platforms
+export 'src/flutter_platform_channels_plus_web_stub_export.dart'
+    if (dart.library.html) 'src/flutter_platform_channels_plus_web.dart';
 
 /// ## Features
 ///
-/// - **Method Channels**: Simple method invocation between Flutter and native code
+/// - **Method Channels**: Simple method invocation between Flutter and native
+///   code
 /// - **Event Channels**: Real-time communication with native platforms
 /// - **Basic Message Channels**: Raw message passing
 /// - **Platform Detection**: Runtime platform identification
@@ -57,9 +66,5 @@ library flutter_platform_channels_plus;
 /// For more information, visit the [homepage](https://github.com/Dhia-Bechattaoui/flutter_platform_channels_plus).
 
 export 'src/method_channel_plus.dart';
-export 'src/event_channel_plus.dart';
-export 'src/basic_message_channel_plus.dart';
 export 'src/platform_detector.dart';
-export 'src/exceptions.dart';
 export 'src/types.dart';
-export 'src/flutter_platform_channels_plus_web.dart';

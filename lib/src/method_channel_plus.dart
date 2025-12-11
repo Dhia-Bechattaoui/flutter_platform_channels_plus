@@ -1,14 +1,19 @@
 import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+import '_logging.dart';
 import 'exceptions.dart';
 import 'types.dart';
 
-/// Enhanced method channel implementation with better error handling and configuration.
+/// Enhanced method channel implementation with better error handling and
+/// configuration. Uses real `MethodChannel` calls and falls back to simulated
+/// responses if the platform side is not implemented (e.g., during
+/// development).
 class MethodChannelPlus {
   /// Creates a new method channel with the given name.
-  MethodChannelPlus(
-    this.name, {
-    this.config = const ChannelConfig(),
-  });
+  MethodChannelPlus(this.name, {this.config = const ChannelConfig()})
+    : _channel = _sharedChannel;
 
   /// The name of the method channel.
   final String name;
@@ -16,54 +21,83 @@ class MethodChannelPlus {
   /// Configuration options for this channel.
   final ChannelConfig config;
 
+  /// Underlying shared Flutter method channel.
+  static const String _channelName = 'flutter_platform_channels_plus/methods';
+  static const MethodChannel _sharedChannel = MethodChannel(_channelName);
+
+  /// Instance reference to the shared channel.
+  final MethodChannel _channel;
+
   /// Invokes a method on the platform side.
   ///
-  /// [method] is the name of the method to invoke.
-  /// [arguments] are the arguments to pass to the method.
-  ///
-  /// Returns a [ChannelResult] containing the result or error.
+  /// Returns a [ChannelResult] containing the result or error. If the platform
+  /// does not implement the method, a simulated response is returned to keep
+  /// development flows working.
   Future<ChannelResult<dynamic>> invokeMethod(
-    String method, [
-    dynamic arguments,
+    final String method, [
+    final Object? arguments,
   ]) async {
     try {
-      if (config.enableLogging) {
-        print(
-            'MethodChannelPlus: Invoking method "$method" on channel "$name"');
-      }
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message:
+            'MethodChannelPlus: Invoking method "$method" on channel '
+            '"$name"',
+      );
 
-      // Simulate platform channel invocation
-      // In a real implementation, this would use Flutter's MethodChannel
-      final result = await _simulateMethodInvocation(method, arguments);
+      final result = await _invokeNative(method, arguments);
 
-      if (config.enableLogging) {
-        print('MethodChannelPlus: Method "$method" completed successfully');
-      }
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message: 'MethodChannelPlus: Method "$method" completed successfully',
+      );
 
       return ChannelResult.success(result);
-    } catch (e) {
-      if (config.enableLogging) {
-        print('MethodChannelPlus: Method "$method" failed: $e');
-      }
+    } on MissingPluginException {
+      // Fallback to simulated behavior when the native side is not present.
+      final simulated = await _simulateMethodInvocation(method, arguments);
+      return ChannelResult.success(simulated);
+    } on Exception catch (e) {
+      logIfEnabled(
+        enabled: config.enableLogging,
+        message: 'MethodChannelPlus: Method "$method" failed: $e',
+      );
 
       return ChannelResult.error(e.toString());
     }
   }
 
-  /// Invokes a method and returns the result directly, throwing an exception on error.
+  /// Invokes a method and returns the result directly, throwing an exception on
+  /// error.
   ///
   /// [method] is the name of the method to invoke.
   /// [arguments] are the arguments to pass to the method.
   ///
   /// Throws a [MethodInvocationException] if the method fails.
   Future<T> invokeMethodStrict<T>(
-    String method, [
-    dynamic arguments,
+    final String method, [
+    final Object? arguments,
   ]) async {
     final result = await invokeMethod(method, arguments);
 
     if (result.isSuccess) {
-      return result.data as T;
+      final data = result.data;
+      if (data is T) {
+        return data;
+      }
+      // Attempt map conversion for loose platform map types
+      if (data is Map) {
+        final converted = Map<String, dynamic>.from(
+          data.map((final key, final value) => MapEntry(key.toString(), value)),
+        );
+        return converted as T;
+      }
+      throw MethodInvocationException(
+        'Method invocation returned unexpected type',
+        'Expected $T but got ${data.runtimeType}',
+        method,
+        arguments,
+      );
     }
 
     throw MethodInvocationException(
@@ -82,18 +116,22 @@ class MethodChannelPlus {
   ///
   /// Returns a [ChannelResult] containing the result or error.
   Future<ChannelResult<dynamic>> invokeMethodWithRetry(
-    String method, [
-    dynamic arguments,
-    int? maxRetries,
+    final String method, [
+    final Object? arguments,
+    final int? maxRetries,
   ]) async {
     final retries = maxRetries ?? config.retryCount;
-    int attempts = 0;
+    var attempts = 0;
 
     while (attempts <= retries) {
       try {
         if (config.enableLogging && attempts > 0) {
-          print(
-              'MethodChannelPlus: Retry attempt $attempts for method "$method"');
+          logIfEnabled(
+            enabled: true,
+            message:
+                'MethodChannelPlus: Retry attempt $attempts for method '
+                '"$method"',
+          );
         }
 
         final result = await invokeMethod(method, arguments);
@@ -108,19 +146,20 @@ class MethodChannelPlus {
 
         attempts++;
         if (attempts <= retries) {
-          await Future.delayed(Duration(milliseconds: 100 * attempts));
+          await Future<void>.delayed(Duration(milliseconds: 100 * attempts));
         }
-      } catch (e) {
+      } on Exception catch (e) {
         attempts++;
         if (attempts > retries) {
           return ChannelResult.error(e.toString());
         }
 
-        if (config.enableLogging) {
-          print('MethodChannelPlus: Retry attempt $attempts failed: $e');
-        }
+        logIfEnabled(
+          enabled: config.enableLogging,
+          message: 'MethodChannelPlus: Retry attempt $attempts failed: $e',
+        );
 
-        await Future.delayed(Duration(milliseconds: 100 * attempts));
+        await Future<void>.delayed(Duration(milliseconds: 100 * attempts));
       }
     }
 
@@ -135,15 +174,17 @@ class MethodChannelPlus {
   ///
   /// Returns a [ChannelResult] containing the result or error.
   Future<ChannelResult<dynamic>> invokeMethodWithTimeout(
-    String method, [
-    dynamic arguments,
-    Duration? timeout,
+    final String method, [
+    final Object? arguments,
+    final Duration? timeout,
   ]) async {
     final timeoutDuration = timeout ?? config.timeout;
 
     try {
-      final result =
-          await invokeMethod(method, arguments).timeout(timeoutDuration);
+      final result = await invokeMethod(
+        method,
+        arguments,
+      ).timeout(timeoutDuration);
 
       return result;
     } on TimeoutException {
@@ -153,9 +194,19 @@ class MethodChannelPlus {
     }
   }
 
+  /// Performs the actual native method call.
+  Future<dynamic> _invokeNative(final String method, final Object? arguments) =>
+      _channel.invokeMethod<dynamic>('invoke', {
+        'channel': name,
+        'method': method,
+        'arguments': arguments,
+      });
+
   /// Checks if an error is retryable.
-  bool _isRetryableError(String? error) {
-    if (error == null) return false;
+  bool _isRetryableError(final String? error) {
+    if (error == null) {
+      return false;
+    }
 
     final lowerError = error.toLowerCase();
     return lowerError.contains('timeout') ||
@@ -167,11 +218,11 @@ class MethodChannelPlus {
   /// Simulates a method invocation for demonstration purposes.
   /// In a real implementation, this would use Flutter's MethodChannel.
   Future<dynamic> _simulateMethodInvocation(
-    String method,
-    dynamic arguments,
+    final String method,
+    final Object? arguments,
   ) async {
     // Simulate network delay
-    await Future.delayed(const Duration(milliseconds: 50));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
 
     // Simulate different method responses
     switch (method) {
@@ -190,22 +241,19 @@ class MethodChannelPlus {
         if (arguments is Map && arguments['action'] == 'fail') {
           throw Exception('Simulated failure for testing');
         }
+        final action = arguments is Map
+            ? (arguments['action'] as String?) ?? 'unknown'
+            : 'unknown';
         return {
-          'action': arguments?['action'] ?? 'unknown',
+          'action': action,
           'status': 'success',
           'result': 'action_completed',
         };
       default:
-        return {
-          'method': method,
-          'arguments': arguments,
-          'status': 'handled',
-        };
+        return {'method': method, 'arguments': arguments, 'status': 'handled'};
     }
   }
 
   @override
-  String toString() {
-    return 'MethodChannelPlus(name: $name, config: $config)';
-  }
+  String toString() => 'MethodChannelPlus(name: $name, config: $config)';
 }

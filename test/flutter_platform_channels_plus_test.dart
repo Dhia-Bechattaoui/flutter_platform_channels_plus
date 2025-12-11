@@ -1,6 +1,7 @@
 import 'dart:typed_data';
-import 'package:flutter_test/flutter_test.dart';
+
 import 'package:flutter_platform_channels_plus/flutter_platform_channels_plus.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('PlatformDetector Tests', () {
@@ -35,7 +36,7 @@ void main() {
     });
 
     test('should create method channel with custom config', () {
-      final config = const ChannelConfig(
+      const config = ChannelConfig(
         timeout: Duration(seconds: 60),
         retryCount: 5,
         enableLogging: true,
@@ -64,8 +65,9 @@ void main() {
 
     test('should invoke method with strict typing', () async {
       final channel = MethodChannelPlus('test_channel');
-      final result =
-          await channel.invokeMethodStrict<Map<String, dynamic>>('getData');
+      final result = await channel.invokeMethodStrict<Map<String, dynamic>>(
+        'getData',
+      );
 
       expect(result, isA<Map<String, dynamic>>());
     });
@@ -93,7 +95,7 @@ void main() {
     });
 
     test('should create event channel with custom config', () {
-      final config = const ChannelConfig(
+      const config = ChannelConfig(
         timeout: Duration(seconds: 60),
         retryCount: 5,
         enableLogging: true,
@@ -106,14 +108,14 @@ void main() {
       final channel = EventChannelPlus('test_events');
       final stream = channel.receiveBroadcastStream();
 
-      expect(stream, isA<Stream>());
+      expect(stream, isA<Stream<dynamic>>());
     });
 
     test('should provide single stream', () {
       final channel = EventChannelPlus('test_events');
       final stream = channel.receiveStream();
 
-      expect(stream, isA<Stream>());
+      expect(stream, isA<Stream<dynamic>>());
     });
 
     test('should send event successfully', () async {
@@ -146,13 +148,15 @@ void main() {
     });
 
     test('should create message channel with custom config', () {
-      final config = const ChannelConfig(
+      const config = ChannelConfig(
         timeout: Duration(seconds: 60),
         retryCount: 5,
         enableLogging: true,
       );
-      final channel =
-          BasicMessageChannelPlus<String>('test_messages', config: config);
+      final channel = BasicMessageChannelPlus<String>(
+        'test_messages',
+        config: config,
+      );
       expect(channel.config.timeout, equals(const Duration(seconds: 60)));
     });
 
@@ -173,9 +177,9 @@ void main() {
 
     test('should set message handler', () async {
       final channel = BasicMessageChannelPlus<String>('test_messages');
-      final result = await channel.setMessageHandler((message) async {
-        return 'Response to: $message';
-      });
+      final result = await channel.setMessageHandler(
+        (final message) async => 'Response to: $message',
+      );
 
       expect(result.isSuccess, isTrue);
     });
@@ -191,9 +195,11 @@ void main() {
     });
 
     test('should create channel with config', () {
-      final config = const ChannelConfig(enableLogging: true);
-      final channel =
-          BasicMessageChannelPlus.withConfig<String>('test_messages', config);
+      const config = ChannelConfig(enableLogging: true);
+      final channel = BasicMessageChannelPlus.withConfig<String>(
+        'test_messages',
+        config,
+      );
       expect(channel.config.enableLogging, isTrue);
     });
   });
@@ -239,7 +245,7 @@ void main() {
     });
 
     test('should create error result', () {
-      const result = ChannelResult.error('error message');
+      const result = ChannelResult<dynamic>.error('error message');
       expect(result.isSuccess, isFalse);
       expect(result.data, isNull);
       expect(result.error, equals('error message'));
@@ -251,21 +257,21 @@ void main() {
     });
 
     test('should throw when requiring data from error result', () {
-      const result = ChannelResult.error('error message');
+      const result = ChannelResult<dynamic>.error('error message');
       expect(() => result.requireData, throwsStateError);
     });
 
     test('should map success result', () {
       const result = ChannelResult.success(42);
-      final mapped = result.map((value) => value * 2);
+      final mapped = result.map((final value) => value * 2);
 
       expect(mapped.isSuccess, isTrue);
       expect(mapped.data, equals(84));
     });
 
     test('should map error result', () {
-      const result = ChannelResult.error('error message');
-      final mapped = result.map((value) => value * 2);
+      const result = ChannelResult<dynamic>.error('error message');
+      final mapped = result.map((final value) => (value as int) * 2);
 
       expect(mapped.isSuccess, isFalse);
       expect(mapped.error, equals('error message'));
